@@ -2,10 +2,12 @@
   'use strict';
 
   const CFG = {
-    wallpaper: '',
+    wallpaper: '',          // свой фон: ссылка на картинку, иначе мягкий градиент
     pageAlpha: 0.15,
     cardAlpha: 0.25,
     messageAlpha: 0.7,
+    overlayAlpha: 0.94,     // окна поверх экрана (подарки, меню): почти непрозрачные
+    fixOverlays: true,      // не просвечивать нижний экран сквозь окна
     cardBlur: 0,
     glassBlur: 1,
     maxGlass: 4,
@@ -14,6 +16,7 @@
     glassBars: false,
     glassSidebars: false,
     glassButtons: false,
+    useLib: false,          // false: стекло на CSS (никогда не «залипает» поверх чатов); true: библиотека LiquidGlass
     rainbow: 0,
   };
 
@@ -21,31 +24,63 @@
   wall.id = 'lg-wall';
   document.body.prepend(wall);
 
-  const picture = CFG.wallpaper
-    ? `url("${CFG.wallpaper}") center / cover`
-    : `repeating-linear-gradient(115deg, #fff3 0 6px, transparent 6px 46px),
-       radial-gradient(circle at 18% 22%, #ffb347 0 13vmax, transparent 13.2vmax),
-       radial-gradient(circle at 82% 30%, #ff4f9a 0 16vmax, transparent 16.2vmax),
-       radial-gradient(circle at 40% 85%, #2fe6c8 0 18vmax, transparent 18.2vmax),
-       linear-gradient(135deg, #2b4bd8, #6a2bbd)`;
+  const picture = CFG.wallpaper ? `url("${CFG.wallpaper}") center / cover` : 'var(--lg-mesh)';
 
   const style = document.createElement('style');
   style.textContent = `
+    :root {
+      /* как в Telegram / Instagram: мягкая сетка из 3 цветов без резких кругов */
+      --lg-mesh:
+        radial-gradient(90% 55% at 8% 4%,   rgba(124,92,255,.60) 0%, rgba(124,92,255,0) 70%),
+        radial-gradient(80% 50% at 100% 22%, rgba(40,150,255,.46) 0%, rgba(40,150,255,0) 70%),
+        radial-gradient(100% 60% at 70% 100%, rgba(226,72,190,.38) 0%, rgba(226,72,190,0) 72%),
+        linear-gradient(180deg, #171346 0%, #100f35 55%, #0b0b26 100%);
+      --lg-tint: rgba(255,255,255,.12);
+      --lg-line: rgba(255,255,255,.30);
+    }
+    @media (prefers-color-scheme: light) {
+      :root {
+        --lg-mesh:
+          radial-gradient(90% 55% at 8% 4%,   rgba(150,120,255,.50) 0%, rgba(150,120,255,0) 70%),
+          radial-gradient(80% 50% at 100% 22%, rgba(90,190,255,.45) 0%, rgba(90,190,255,0) 70%),
+          radial-gradient(100% 60% at 70% 100%, rgba(255,140,220,.40) 0%, rgba(255,140,220,0) 72%),
+          linear-gradient(180deg, #eef0ff 0%, #f5eeff 55%, #e9f4ff 100%);
+        --lg-tint: rgba(255,255,255,.38);
+        --lg-line: rgba(255,255,255,.75);
+      }
+    }
     html, body { background: transparent !important; }
     #lg-wall {
       position: fixed; inset: 0; z-index: -1; pointer-events: none;
       background: ${picture};
       contain: strict; transform: translateZ(0);
     }
-    @media (prefers-color-scheme: dark) {
-      #lg-wall::after { content: ""; position: absolute; inset: 0; background: rgba(0,0,0,.45); }
+    /* тонкий шум, чтобы градиент не «полосил» */
+    #lg-wall::before {
+      content: ""; position: absolute; inset: 0; opacity: .07; mix-blend-mode: overlay;
+      background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='160' height='160'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/></filter><rect width='100%25' height='100%25' filter='url(%23n)'/></svg>");
     }
+    @media (prefers-color-scheme: dark) {
+      #lg-wall::after { content: ""; position: absolute; inset: 0; background: rgba(0,0,0,.18); }
+    }
+
+    /* стекло на чистом CSS: живёт ТОЛЬКО на своём элементе и исчезает вместе с ним */
+    .lg-glass {
+      background-color: var(--lg-tint) !important;
+      background-image: linear-gradient(180deg, rgba(255,255,255,.26) 0%, rgba(255,255,255,0) 42%) !important;
+      -webkit-backdrop-filter: blur(22px) saturate(1.9) brightness(1.08);
+      backdrop-filter: blur(22px) saturate(1.9) brightness(1.08);
+      border: 1px solid var(--lg-line) !important;
+      box-shadow: inset 0 1px 1px rgba(255,255,255,.55), inset 0 -1px 1px rgba(255,255,255,.10),
+                  0 10px 30px rgba(0,0,0,.28) !important;
+    }
+
     [data-glass] {
       --glass-blur: ${CFG.glassBlur}; --glass-depth: 60; --glass-bezel: 36;
       --glass-rainbow: ${CFG.rainbow}; --glass-shine: .6; --glass-saturate: 1.8;
     }
     .lg-card { backdrop-filter: blur(${CFG.cardBlur}px); }
-    [data-glass='panel']:focus-within {
+    [data-glass='panel']:focus-within, .lg-glass:focus-within {
       box-shadow: 0 0 0 2px rgba(255,255,255,.55), 0 0 18px rgba(160,140,255,.55) !important;
       transition: box-shadow .2s;
     }
@@ -53,8 +88,10 @@
       margin: 8px 10px 12px !important;
       width: calc(100% - 20px) !important;
       box-sizing: border-box !important;
-      border: 0 !important;
       border-radius: 28px !important;
+    }
+    .lg-island:not(.lg-glass) {
+      border: 0 !important;
       background-color: rgba(255,255,255,.3) !important;
       box-shadow: 0 6px 16px rgba(0,0,0,.2) !important;
     }
@@ -101,7 +138,8 @@
     }
     done.add(el);
 
-    const m = getComputedStyle(el).backgroundColor.match(/^rgba?\(([^)]+)\)/);
+    const cs = getComputedStyle(el);
+    const m = cs.backgroundColor.match(/^rgba?\(([^)]+)\)/);
     if (!m) return null;
     const [r, g, b, a = 1] = m[1].split(/[ ,/]+/).filter(Boolean).map(Number);
     if (a < 0.6) return null;
@@ -112,6 +150,13 @@
     const isPage = box.width * box.height > vw * vh * 0.45;
     const isBar = box.width > vw * 0.4 && box.height >= 40 && box.height <= 130;
     const isSide = box.height > vh * 0.6 && box.width >= 56 && box.width < vw * 0.45;
+
+    // окно поверх экрана (подарки, меню, шторки): его фон нельзя делать прозрачным,
+    // иначе сквозь него просвечивает список чатов
+    const z = parseInt(cs.zIndex, 10) || 0;
+    const floating = cs.position === 'fixed' || cs.position === 'absolute';
+    const isLayer = CFG.fixOverlays && !isInput && !isButton && floating &&
+      ((isPage && z > 0) || el.matches('[role="dialog"], [aria-modal="true"]'));
 
     if (isSide && !isPage && box.left < 8) sideEdge = Math.max(sideEdge, box.right);
 
@@ -124,18 +169,29 @@
     const isMsg = !isPage && !isBar && !isSide && !isInput && box.left >= edge - 2;
     const isBase = isPage || isBar || isSide;
 
-    return { el, kind, r, g, b, isPage, isMsg, isBase, big: box.width > 180 && box.height > 80 };
+    return { el, kind, r, g, b, isPage, isMsg, isBase, isLayer, big: box.width > 180 && box.height > 80 };
   }
 
   function apply(d) {
     const { el } = d;
-    if (d.kind !== 'alpha' && glassN < CFG.maxGlass &&
-        !el.closest('[data-glass]') && !el.querySelector('[data-glass]')) {
-      el.dataset.glass = d.kind === 'glass-button' ? 'button' : 'panel';
-      glassN++;
-      return;
+    if (d.kind !== 'alpha') {
+      if (!CFG.useLib) {
+        // стекло на CSS
+        if (!el.closest('.lg-glass') && !el.querySelector('.lg-glass') && glassN < CFG.maxGlass) {
+          el.classList.add('lg-glass');
+          glassN++;
+          return;
+        }
+      } else if (glassN < CFG.maxGlass && !el.closest('[data-glass]') && !el.querySelector('[data-glass]')) {
+        el.dataset.glass = d.kind === 'glass-button' ? 'button' : 'panel';
+        glassN++;
+        return;
+      }
     }
-    const alpha = d.isBase ? CFG.pageAlpha : d.isMsg ? CFG.messageAlpha : CFG.cardAlpha;
+    const alpha = d.isLayer ? CFG.overlayAlpha
+      : d.isBase ? CFG.pageAlpha
+      : d.isMsg ? CFG.messageAlpha
+      : CFG.cardAlpha;
     el.style.setProperty('background-color', `rgba(${d.r}, ${d.g}, ${d.b}, ${alpha})`, 'important');
     painted.set(el, { r: d.r, g: d.g, b: d.b, a: alpha });
     if (CFG.cardBlur > 0 && !d.isPage && d.big) el.classList.add('lg-card');
@@ -222,34 +278,27 @@
     }
     islandDone = true;
     if (el.classList.contains('lg-island')) return;
-    if (!CFG.glassIsland) { el.classList.add('lg-island'); done.add(el); return; }
-    if (el.hasAttribute('data-glass')) glassN--;
-    el.removeAttribute('data-glass');
-    el.classList.add('lg-island');
     done.add(el);
+    el.classList.add('lg-island');
+    el.removeAttribute('data-glass');
+    if (!CFG.glassIsland) return;
+
+    if (!CFG.useLib) {
+      // стекло — это стиль самого островка: показался экран с островком — стекло есть,
+      // ушли в чат — исчезло вместе с ним
+      el.classList.add('lg-glass');
+      return;
+    }
     el.dataset.glass = 'panel';
     glassN++;
-
-    // КЛЮЧЕВОЕ: просим LiquidGlass обработать элемент
     if (window.LiquidGlass) {
       try {
-        if (typeof window.LiquidGlass.auto === 'function') {
-          window.LiquidGlass.auto();
-          console.log('[mod.js] LiquidGlass.auto() вызван');
-        } else if (typeof window.LiquidGlass.glass === 'function') {
-          window.LiquidGlass.glass(el);
-          console.log('[mod.js] LiquidGlass.glass(el) вызван');
-        }
-      } catch (e) {
-        console.warn('[mod.js] Ошибка вызова LiquidGlass:', e);
-      }
+        if (typeof window.LiquidGlass.auto === 'function') window.LiquidGlass.auto();
+        else if (typeof window.LiquidGlass.glass === 'function') window.LiquidGlass.glass(el);
+      } catch (e) { console.warn('[mod.js] LiquidGlass:', e); }
     } else {
-      console.log('[mod.js] LiquidGlass ещё не загружен, повтор через 500 мс');
       setTimeout(() => {
-        if (window.LiquidGlass && window.LiquidGlass.auto) {
-          window.LiquidGlass.auto();
-          console.log('[mod.js] LiquidGlass.auto() вызван (повтор)');
-        }
+        if (window.LiquidGlass && window.LiquidGlass.auto) window.LiquidGlass.auto();
       }, 500);
     }
   }
@@ -293,8 +342,8 @@
       if (m.attributeName === 'style') {
         const p = painted.get(el);
         if (p) { keepPainted(el, p); continue; }
-        if (!el.style.backgroundColor || !TAGS.has(el.tagName) || el.hasAttribute('data-glass')) continue;
-      } else if (painted.has(el) || !TAGS.has(el.tagName) || el.closest('[data-glass]') || el.id === 'lg-wall') continue;
+        if (!el.style.backgroundColor || !TAGS.has(el.tagName) || el.hasAttribute('data-glass') || el.classList.contains('lg-glass')) continue;
+      } else if (painted.has(el) || !TAGS.has(el.tagName) || el.closest('[data-glass]') || el.closest('.lg-glass') || el.id === 'lg-wall') continue;
       done.delete(el);
       tries.delete(el);
       queue.add(el);
