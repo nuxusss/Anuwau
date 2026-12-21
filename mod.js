@@ -21,13 +21,13 @@
   wall.id = 'lg-wall';
   document.body.prepend(wall);
 
+  // Приглушённый фон: тёмная основа + едва заметные цветные пятна
   const picture = CFG.wallpaper
     ? `url("${CFG.wallpaper}") center / cover`
-    : `repeating-linear-gradient(115deg, #fff3 0 6px, transparent 6px 46px),
-       radial-gradient(circle at 18% 22%, #ffb347 0 13vmax, transparent 13.2vmax),
-       radial-gradient(circle at 82% 30%, #ff4f9a 0 16vmax, transparent 16.2vmax),
-       radial-gradient(circle at 40% 85%, #2fe6c8 0 18vmax, transparent 18.2vmax),
-       linear-gradient(135deg, #2b4bd8, #6a2bbd)`;
+    : `radial-gradient(circle at 18% 22%, rgba(255,179,71,.12) 0 13vmax, transparent 13.2vmax),
+       radial-gradient(circle at 82% 30%, rgba(255,79,154,.10) 0 16vmax, transparent 16.2vmax),
+       radial-gradient(circle at 40% 85%, rgba(47,230,200,.10) 0 18vmax, transparent 18.2vmax),
+       linear-gradient(135deg, #0e1530, #1a1040)`;
 
   const style = document.createElement('style');
   style.textContent = `
@@ -38,7 +38,7 @@
       contain: strict; transform: translateZ(0);
     }
     @media (prefers-color-scheme: dark) {
-      #lg-wall::after { content: ""; position: absolute; inset: 0; background: rgba(0,0,0,.45); }
+      #lg-wall::after { content: ""; position: absolute; inset: 0; background: rgba(0,0,0,.55); }
     }
     [data-glass] {
       --glass-blur: ${CFG.glassBlur}; --glass-depth: 60; --glass-bezel: 36;
@@ -230,7 +230,6 @@
     el.dataset.glass = 'panel';
     glassN++;
 
-    // КЛЮЧЕВОЕ: просим LiquidGlass обработать элемент
     if (window.LiquidGlass) {
       try {
         if (typeof window.LiquidGlass.auto === 'function') {
