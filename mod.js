@@ -1,46 +1,45 @@
 (() => {
   'use strict';
 
+  // ===== ОПРЕДЕЛЕНИЕ iOS WKWebView =====
+  const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) ||
+                (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+
   // ===== НАСТРОЙКИ =====
   const CFG = {
-    wallpaper: '',      // ссылка на картинку; пусто = градиент
-    pageAlpha: 0.15,    // большие подложки (0 = полностью прозрачные)
-    cardAlpha: 0.25,    // карточки, поля, строки списка чатов
-    messageAlpha: 0.7,  // пузыри сообщений в открытом чате (больше = текст читается лучше)
-    cardBlur: 0,        // размытие у обычных карточек, px. 0 = выкл (самое дешёвое)
-    glassBlur: 1,       // матовость настоящего стекла, px
-    maxGlass: 4,        // сколько элементов получают настоящее преломление (меньше = быстрее)
-    // где включать настоящее стекло. Каждое включённое место = лишняя нагрузка на GPU
-    glassIsland: true,  // нижняя плашка с профилем
-    glassInput: true,   // поле ввода сообщения
-    glassBars: false,   // верхние/нижние полосы на всю ширину (шапка чата)
-    glassSidebars: false, // боковые панели (список чатов)
-    glassButtons: false,// стеклянные кнопки (дорого, лучше выключить)
-    rainbow: 0,         // радужная кайма по краям (0 = выкл, дешевле)
+    wallpaper: '',
+    pageAlpha: 0.15,
+    cardAlpha: 0.25,
+    messageAlpha: 0.7,
+    cardBlur: 0,
+    glassBlur: 1,
+    maxGlass: 4,
+    glassIsland: true,
+    glassInput: true,
+    glassBars: false,
+    glassSidebars: false,
+    glassButtons: false,
+    rainbow: 0,
+    // На iOS WKWebView SVG-фильтры в backdrop-filter не работают —
+    // отключаем "настоящее стекло", оставляем только прозрачность
+    disableSvgGlassOnIOS: true,
   };
 
-  // ===== ОБОИ И СТИЛИ =====
-  const wall = document.createElement('div');
-  wall.id = 'lg-wall';
-  document.body.prepend(wall);
-
-  const picture = CFG.wallpaper
-    ? `url("${CFG.wallpaper}") center / cover`
-    : `repeating-linear-gradient(115deg, #fff3 0 6px, transparent 6px 46px),
-       radial-gradient(circle at 18% 22%, #ffb347 0 13vmax, transparent 13.2vmax),
-       radial-gradient(circle at 82% 30%, #ff4f9a 0 16vmax, transparent 16.2vmax),
-       radial-gradient(circle at 40% 85%, #2fe6c8 0 18vmax, transparent 18.2vmax),
-       linear-gradient(135deg, #2b4bd8, #6a2bbd)`;
-
+  // ===== СТИЛИ =====
   const style = document.createElement('style');
   style.textContent = `
-    html, body { background: transparent !important; }
+    html, body { background: transparent !important; background-color: transparent !important; }
     #lg-wall {
       position: fixed; inset: 0; z-index: -1; pointer-events: none;
-      background: ${picture};
+      background: ${CFG.wallpaper
+        ? `url("${CFG.wallpaper}") center / cover`
+        : `repeating-linear-gradient(115deg, #fff3 0 6px, transparent 6px 46px),
+           radial-gradient(circle at 18% 22%, #ffb347 0 13vmax, transparent 13.2vmax),
+           radial-gradient(circle at 82% 30%, #ff4f9a 0 16vmax, transparent 16.2vmax),
+           radial-gradient(circle at 40% 85%, #2fe6c8 0 18vmax, transparent 18.2vmax),
+           linear-gradient(135deg, #2b4bd8, #6a2bbd)`};
       contain: strict; transform: translateZ(0);
     }
-    /* затемнение оверлеем вместо filter: brightness (filter на весь экран тормозит) */
     @media (prefers-color-scheme: dark) {
       #lg-wall::after { content: ""; position: absolute; inset: 0; background: rgba(0,0,0,.45); }
     }
@@ -48,7 +47,10 @@
       --glass-blur: ${CFG.glassBlur}; --glass-depth: 60; --glass-bezel: 36;
       --glass-rainbow: ${CFG.rainbow}; --glass-shine: .6; --glass-saturate: 1.8;
     }
-    .lg-card { backdrop-filter: blur(${CFG.cardBlur}px); }
+    .lg-card {
+      -webkit-backdrop-filter: blur(${CFG.cardBlur}px);
+      backdrop-filter: blur(${CFG.cardBlur}px);
+    }
     [data-glass='panel']:focus-within {
       box-shadow: 0 0 0 2px rgba(255,255,255,.55), 0 0 18px rgba(160,140,255,.55) !important;
       transition: box-shadow .2s;
@@ -63,28 +65,43 @@
       box-shadow: 0 6px 16px rgba(0,0,0,.2) !important;
     }
   `;
-  document.head.append(style);
-  document.body.dataset.glassSource = '#lg-wall';
+
+  function injectStyle() {
+    if (!document.head) {
+      requestAnimationFrame(injectStyle);
+      return;
+    }
+    document.head.append(style);
+
+    // Фон-подложка
+    if (!document.getElementById('lg-wall')) {
+      const wall = document.createElement('div');
+      wall.id = 'lg-wall';
+      document.body.prepend(wall);
+    }
+    document.body.dataset.glassSource = '#lg-wall';
+  }
 
   // ===== РАЗБОР СТРАНИЦЫ =====
   const SKIP = 'img, video, canvas, svg, svg *, script, style, #lg-wall';
   const CANDIDATES = 'div, section, aside, header, footer, nav, article, form, main, ul, button';
   const TAGS = new Set(['DIV', 'SECTION', 'ASIDE', 'HEADER', 'FOOTER', 'NAV', 'ARTICLE', 'FORM', 'MAIN', 'UL', 'BUTTON']);
-  const done = new WeakSet();        // уже обработанные элементы (больше не трогаем)
-  const tries = new WeakMap();       // сколько раз элемент оказался «ещё не виден»
-  const queue = new Set();           // очередь на обработку
-  const painted = new WeakMap();     // el -> {r,g,b,a}: что мы выставили элементу
-  const pending = new Set();         // элементы, которые были слишком малы — проверим позже
+  const done = new WeakSet();
+  const tries = new WeakMap();
+  const queue = new Set();
+  const painted = new WeakMap();
+  const pending = new Set();
   let glassN = 0;
-  let sideEdge = 0;                  // правая граница левой панели (список чатов)
+  let sideEdge = 0;
   let scheduled = false;
   let islandDone = false;
 
-  const idle = window.requestIdleCallback ||
-    (cb => setTimeout(() => cb({ timeRemaining: () => 8 }), 50));
+  const idle = window.requestIdleCallback
+    ? window.requestIdleCallback
+    : (cb) => setTimeout(() => cb({ timeRemaining: () => 8 }), 50);
 
   function enqueue(node) {
-    if (node.nodeType !== 1) return;
+    if (!node || node.nodeType !== 1) return;
     queue.add(node);
     node.querySelectorAll(CANDIDATES).forEach(e => queue.add(e));
   }
@@ -95,7 +112,6 @@
     idle(work, { timeout: 400 });
   }
 
-  // Фаза чтения: только измеряем, ничего не меняем (чтобы не провоцировать лишние layout)
   function decide(el, vw, vh) {
     const box = el.getBoundingClientRect();
     if (box.width < 24 || box.height < 24) {
@@ -126,19 +142,21 @@
     else if (isInput && CFG.glassInput) kind = 'glass-panel';
     else if (!isPage && ((isBar && CFG.glassBars) || (isSide && CFG.glassSidebars))) kind = 'glass-panel';
 
-    // пузырь сообщения: всё, что правее списка чатов и не является панелью/полосой
     const edge = sideEdge || (vw >= 700 ? vw * 0.26 : Infinity);
     const isMsg = !isPage && !isBar && !isSide && !isInput && box.left >= edge - 2;
-    const isBase = isPage || isBar || isSide; // крупные подложки
+    const isBase = isPage || isBar || isSide;
 
     return { el, kind, r, g, b, isPage, isMsg, isBase, big: box.width > 180 && box.height > 80 };
   }
 
-  // Фаза записи: все изменения стилей разом
   function apply(d) {
     const { el } = d;
-    if (d.kind !== 'alpha' && glassN < CFG.maxGlass &&
-        !el.closest('[data-glass]') && !el.querySelector('[data-glass]')) {
+    // На iOS не включаем SVG-стекло — только прозрачность
+    const canUseGlass = !(isIOS && CFG.disableSvgGlassOnIOS) &&
+                        d.kind !== 'alpha' && glassN < CFG.maxGlass &&
+                        !el.closest('[data-glass]') && !el.querySelector('[data-glass]');
+
+    if (canUseGlass) {
       el.dataset.glass = d.kind === 'glass-button' ? 'button' : 'panel';
       glassN++;
       return;
@@ -157,7 +175,7 @@
       queue.delete(el);
       if (el.isConnected && !done.has(el) && TAGS.has(el.tagName) && !el.matches(SKIP)) {
         batch.push(el);
-        if (batch.length >= 120) break; // порциями, чтобы не вешать страницу
+        if (batch.length >= 120) break;
       }
     }
     const plan = [];
@@ -171,12 +189,11 @@
     if (queue.size) schedule();
   }
 
-  // ===== НАВЕДЕНИЕ: вместо белого — лёгкая подсветка (один раз, не на каждый скан) =====
+  // ===== НАВЕДЕНИЕ =====
   const hoverStyle = document.createElement('style');
   document.head.append(hoverStyle);
   const doneRules = new WeakSet();
 
-  // делит список селекторов по запятым верхнего уровня
   function splitTop(sel) {
     const out = [];
     let depth = 0, cur = '';
@@ -192,7 +209,6 @@
     !!(r.style && (r.style.background || r.style.backgroundColor)) ||
     (!!r.cssRules && [...r.cssRules].some(hasBg));
 
-  // parent нужен для вложенного CSS (Tailwind v4: .cls { &:hover { ... } })
   function fixHover(rules, parent = '') {
     for (const rule of rules) {
       let full = parent;
@@ -203,7 +219,6 @@
           : `:is(${parent}) :is(${sel})`;
         if (full.includes(':hover') && !doneRules.has(rule) && hasBg(rule)) {
           doneRules.add(rule);
-          // берём только hover-части списка, чтобы не перекрасить элемент без наведения
           const hoverSel = splitTop(full).filter(x => x.includes(':hover')).join(', ');
           try {
             hoverStyle.sheet.insertRule(
@@ -219,13 +234,12 @@
   function scanHover() {
     for (const sheet of document.styleSheets) {
       if (sheet === hoverStyle.sheet || sheet === style.sheet) continue;
-      try { fixHover(sheet.cssRules); } catch {} // чужие домены читать нельзя
+      try { fixHover(sheet.cssRules); } catch {}
     }
   }
 
   // ===== НИЖНЯЯ ПАНЕЛЬ ОСТРОВКОМ =====
   function island() {
-    // XPath намного дешевле, чем перебор всех элементов страницы
     const hit = document.evaluate(
       "//*[not(*)][normalize-space(text())='Мой профиль']",
       document.body, null, XPathResult.FIRST_ORDERED_NODE_TYPE, null).singleNodeValue;
@@ -256,8 +270,6 @@
     for (const m of muts) {
       if (!m.addedNodes.length) continue;
       const t = m.target.nodeType === 1 ? m.target : m.target.parentElement;
-      // изменения внутри стеклянных элементов (их делает сама библиотека) игнорируем,
-      // иначе получается бесконечный цикл
       if (!t || t.closest('[data-glass]')) continue;
       for (const n of m.addedNodes) {
         if (n.nodeType === 1 && !isLib(n)) { enqueue(n); added = true; }
@@ -266,8 +278,6 @@
     if (added) schedule();
   }).observe(document.body, { childList: true, subtree: true });
 
-  // Сайт сам перекрашивает элементы (hover/active) через el.style.backgroundColor —
-  // это затирает наш !important. Ловим и возвращаем прозрачность, цвет (подсветку) оставляем.
   const RGB = /^rgba?\(([^)]+)\)/;
   function keepPainted(el, p) {
     const st = el.style;
@@ -276,14 +286,13 @@
     if (m) {
       const [r, g, b, a = 1] = m[1].split(/[ ,/]+/).filter(Boolean).map(Number);
       c = { r, g, b, a };
-      if (a === p.a && st.getPropertyPriority('background-color') === 'important') return; // всё ок
+      if (a === p.a && st.getPropertyPriority('background-color') === 'important') return;
     }
-    // пусто / transparent / непонятное значение — берём исходный цвет
     if (!c || c.a === 0) c = p;
     st.setProperty('background-color', `rgba(${c.r}, ${c.g}, ${c.b}, ${p.a})`, 'important');
   }
 
-  // Следим за class (состояния «выбран / активен») и за style (JS-перекраска).
+  let styleDebounce;
   new MutationObserver(muts => {
     let any = false;
     for (const m of muts) {
@@ -291,7 +300,6 @@
       if (m.attributeName === 'style') {
         const p = painted.get(el);
         if (p) { keepPainted(el, p); continue; }
-        // элемент был прозрачным, а JS выдал ему фон — перепроверим
         if (!el.style.backgroundColor || !TAGS.has(el.tagName) || el.hasAttribute('data-glass')) continue;
       } else if (painted.has(el) || !TAGS.has(el.tagName) || el.closest('[data-glass]') || el.id === 'lg-wall') continue;
       done.delete(el);
@@ -299,17 +307,18 @@
       queue.add(el);
       any = true;
     }
-    if (any) schedule();
+    if (any) {
+      clearTimeout(styleDebounce);
+      styleDebounce = setTimeout(schedule, 100);
+    }
   }).observe(document.body, { subtree: true, attributes: true, attributeFilter: ['class', 'style'] });
 
-  // новые стили (подгрузились чанки) — пересканируем :hover, но не чаще раза в секунду
   let hoverTimer;
   new MutationObserver(() => {
     clearTimeout(hoverTimer);
     hoverTimer = setTimeout(scanHover, 1000);
   }).observe(document.head, { childList: true });
 
-  // элементы, которые были скрыты/малы, перепроверяем редко
   let retryTimer;
   function flushPending() {
     clearTimeout(retryTimer);
@@ -322,10 +331,19 @@
   addEventListener('resize', flushPending);
   setInterval(() => { if (pending.size) flushPending(); }, 3000);
 
-  // при смене системной темы проще перезагрузить, чтобы перечитать цвета
   matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => location.reload());
 
-  scanHover();
-  enqueue(document.body);
-  schedule();
+  // ===== СТАРТ ПОСЛЕ DOMContentLoaded =====
+  function start() {
+    injectStyle();
+    scanHover();
+    enqueue(document.body);
+    schedule();
+  }
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', start);
+  } else {
+    start();
+  }
 })();
