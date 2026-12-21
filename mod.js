@@ -1,11 +1,6 @@
 (() => {
   'use strict';
 
-  // ===== ОПРЕДЕЛЕНИЕ iOS WKWebView =====
-  const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) ||
-                (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
-
-  // ===== НАСТРОЙКИ =====
   const CFG = {
     wallpaper: '',
     pageAlpha: 0.15,
@@ -20,24 +15,26 @@
     glassSidebars: false,
     glassButtons: false,
     rainbow: 0,
-    // На iOS WKWebView SVG-фильтры в backdrop-filter не работают —
-    // отключаем "настоящее стекло", оставляем только прозрачность
-    disableSvgGlassOnIOS: true,
   };
 
-  // ===== СТИЛИ =====
+  const wall = document.createElement('div');
+  wall.id = 'lg-wall';
+  document.body.prepend(wall);
+
+  const picture = CFG.wallpaper
+    ? `url("${CFG.wallpaper}") center / cover`
+    : `repeating-linear-gradient(115deg, #fff3 0 6px, transparent 6px 46px),
+       radial-gradient(circle at 18% 22%, #ffb347 0 13vmax, transparent 13.2vmax),
+       radial-gradient(circle at 82% 30%, #ff4f9a 0 16vmax, transparent 16.2vmax),
+       radial-gradient(circle at 40% 85%, #2fe6c8 0 18vmax, transparent 18.2vmax),
+       linear-gradient(135deg, #2b4bd8, #6a2bbd)`;
+
   const style = document.createElement('style');
   style.textContent = `
-    html, body { background: transparent !important; background-color: transparent !important; }
+    html, body { background: transparent !important; }
     #lg-wall {
       position: fixed; inset: 0; z-index: -1; pointer-events: none;
-      background: ${CFG.wallpaper
-        ? `url("${CFG.wallpaper}") center / cover`
-        : `repeating-linear-gradient(115deg, #fff3 0 6px, transparent 6px 46px),
-           radial-gradient(circle at 18% 22%, #ffb347 0 13vmax, transparent 13.2vmax),
-           radial-gradient(circle at 82% 30%, #ff4f9a 0 16vmax, transparent 16.2vmax),
-           radial-gradient(circle at 40% 85%, #2fe6c8 0 18vmax, transparent 18.2vmax),
-           linear-gradient(135deg, #2b4bd8, #6a2bbd)`};
+      background: ${picture};
       contain: strict; transform: translateZ(0);
     }
     @media (prefers-color-scheme: dark) {
@@ -47,10 +44,7 @@
       --glass-blur: ${CFG.glassBlur}; --glass-depth: 60; --glass-bezel: 36;
       --glass-rainbow: ${CFG.rainbow}; --glass-shine: .6; --glass-saturate: 1.8;
     }
-    .lg-card {
-      -webkit-backdrop-filter: blur(${CFG.cardBlur}px);
-      backdrop-filter: blur(${CFG.cardBlur}px);
-    }
+    .lg-card { backdrop-filter: blur(${CFG.cardBlur}px); }
     [data-glass='panel']:focus-within {
       box-shadow: 0 0 0 2px rgba(255,255,255,.55), 0 0 18px rgba(160,140,255,.55) !important;
       transition: box-shadow .2s;
@@ -65,24 +59,9 @@
       box-shadow: 0 6px 16px rgba(0,0,0,.2) !important;
     }
   `;
+  document.head.append(style);
+  document.body.dataset.glassSource = '#lg-wall';
 
-  function injectStyle() {
-    if (!document.head) {
-      requestAnimationFrame(injectStyle);
-      return;
-    }
-    document.head.append(style);
-
-    // Фон-подложка
-    if (!document.getElementById('lg-wall')) {
-      const wall = document.createElement('div');
-      wall.id = 'lg-wall';
-      document.body.prepend(wall);
-    }
-    document.body.dataset.glassSource = '#lg-wall';
-  }
-
-  // ===== РАЗБОР СТРАНИЦЫ =====
   const SKIP = 'img, video, canvas, svg, svg *, script, style, #lg-wall';
   const CANDIDATES = 'div, section, aside, header, footer, nav, article, form, main, ul, button';
   const TAGS = new Set(['DIV', 'SECTION', 'ASIDE', 'HEADER', 'FOOTER', 'NAV', 'ARTICLE', 'FORM', 'MAIN', 'UL', 'BUTTON']);
@@ -96,12 +75,11 @@
   let scheduled = false;
   let islandDone = false;
 
-  const idle = window.requestIdleCallback
-    ? window.requestIdleCallback
-    : (cb) => setTimeout(() => cb({ timeRemaining: () => 8 }), 50);
+  const idle = window.requestIdleCallback ||
+    (cb => setTimeout(() => cb({ timeRemaining: () => 8 }), 50));
 
   function enqueue(node) {
-    if (!node || node.nodeType !== 1) return;
+    if (node.nodeType !== 1) return;
     queue.add(node);
     node.querySelectorAll(CANDIDATES).forEach(e => queue.add(e));
   }
@@ -151,12 +129,8 @@
 
   function apply(d) {
     const { el } = d;
-    // На iOS не включаем SVG-стекло — только прозрачность
-    const canUseGlass = !(isIOS && CFG.disableSvgGlassOnIOS) &&
-                        d.kind !== 'alpha' && glassN < CFG.maxGlass &&
-                        !el.closest('[data-glass]') && !el.querySelector('[data-glass]');
-
-    if (canUseGlass) {
+    if (d.kind !== 'alpha' && glassN < CFG.maxGlass &&
+        !el.closest('[data-glass]') && !el.querySelector('[data-glass]')) {
       el.dataset.glass = d.kind === 'glass-button' ? 'button' : 'panel';
       glassN++;
       return;
@@ -189,7 +163,6 @@
     if (queue.size) schedule();
   }
 
-  // ===== НАВЕДЕНИЕ =====
   const hoverStyle = document.createElement('style');
   document.head.append(hoverStyle);
   const doneRules = new WeakSet();
@@ -238,7 +211,6 @@
     }
   }
 
-  // ===== НИЖНЯЯ ПАНЕЛЬ ОСТРОВКОМ =====
   function island() {
     const hit = document.evaluate(
       "//*[not(*)][normalize-space(text())='Мой профиль']",
@@ -257,9 +229,31 @@
     done.add(el);
     el.dataset.glass = 'panel';
     glassN++;
+
+    // КЛЮЧЕВОЕ: просим LiquidGlass обработать элемент
+    if (window.LiquidGlass) {
+      try {
+        if (typeof window.LiquidGlass.auto === 'function') {
+          window.LiquidGlass.auto();
+          console.log('[mod.js] LiquidGlass.auto() вызван');
+        } else if (typeof window.LiquidGlass.glass === 'function') {
+          window.LiquidGlass.glass(el);
+          console.log('[mod.js] LiquidGlass.glass(el) вызван');
+        }
+      } catch (e) {
+        console.warn('[mod.js] Ошибка вызова LiquidGlass:', e);
+      }
+    } else {
+      console.log('[mod.js] LiquidGlass ещё не загружен, повтор через 500 мс');
+      setTimeout(() => {
+        if (window.LiquidGlass && window.LiquidGlass.auto) {
+          window.LiquidGlass.auto();
+          console.log('[mod.js] LiquidGlass.auto() вызван (повтор)');
+        }
+      }, 500);
+    }
   }
 
-  // ===== НАБЛЮДАТЕЛИ =====
   const isLib = n => {
     const c = typeof n.className === 'string' ? n.className : '';
     return /glass|liquid/i.test(c) || /glass/i.test(n.tagName);
@@ -292,7 +286,6 @@
     st.setProperty('background-color', `rgba(${c.r}, ${c.g}, ${c.b}, ${p.a})`, 'important');
   }
 
-  let styleDebounce;
   new MutationObserver(muts => {
     let any = false;
     for (const m of muts) {
@@ -307,10 +300,7 @@
       queue.add(el);
       any = true;
     }
-    if (any) {
-      clearTimeout(styleDebounce);
-      styleDebounce = setTimeout(schedule, 100);
-    }
+    if (any) schedule();
   }).observe(document.body, { subtree: true, attributes: true, attributeFilter: ['class', 'style'] });
 
   let hoverTimer;
@@ -333,17 +323,7 @@
 
   matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => location.reload());
 
-  // ===== СТАРТ ПОСЛЕ DOMContentLoaded =====
-  function start() {
-    injectStyle();
-    scanHover();
-    enqueue(document.body);
-    schedule();
-  }
-
-  if (document.readyState === 'loading') {
-    document.addEventListener('DOMContentLoaded', start);
-  } else {
-    start();
-  }
+  scanHover();
+  enqueue(document.body);
+  schedule();
 })();
