@@ -1,34 +1,33 @@
 (() => {
   'use strict';
 
-  // ===== НАСТРОЙКИ =====
   const CFG = {
-    wallpaper: '',      // ссылка на картинку; пусто = градиент
-    pageAlpha: 0.15,    // большие подложки
-    cardAlpha: 0.25,    // карточки, поля, строки списка чатов
-    messageAlpha: 0.7,  // пузыри сообщений
-    cardBlur: 0,        // размытие у обычных карточек, px
-    glassBlur: 1,       // матовость стекла, px
-    maxGlass: 4,        // сколько элементов получают преломление
-    glassIsland: true,  // нижняя плашка с профилем
-    glassInput: true,   // поле ввода сообщения
-    glassBars: false,   // верхние/нижние полосы
-    glassSidebars: false, // боковые панели
-    glassButtons: false,// стеклянные кнопки
-    rainbow: 0,         // радужная кайма
+    wallpaper: '',
+    pageAlpha: 0.15,
+    cardAlpha: 0.25,
+    messageAlpha: 0.7,
+    cardBlur: 0,
+    glassBlur: 1,
+    maxGlass: 4,
+    glassIsland: true,
+    glassInput: true,
+    glassBars: false,
+    glassSidebars: false,
+    glassButtons: false,
+    rainbow: 0,
   };
 
-  // ===== ФОН =====
   const wall = document.createElement('div');
   wall.id = 'lg-wall';
   document.body.prepend(wall);
 
-  // Спокойный тёмный фон без ярких кругов
   const picture = CFG.wallpaper
     ? `url("${CFG.wallpaper}") center / cover`
-    : `radial-gradient(circle at 18% 22%, rgba(120,120,255,.08) 0 18vmax, transparent 18.2vmax),
-       radial-gradient(circle at 82% 30%, rgba(80,180,255,.06) 0 22vmax, transparent 22.2vmax),
-       linear-gradient(160deg, #0b1024 0%, #14162b 45%, #1b1024 100%)`;
+    : `repeating-linear-gradient(115deg, #fff3 0 6px, transparent 6px 46px),
+       radial-gradient(circle at 18% 22%, #ffb347 0 13vmax, transparent 13.2vmax),
+       radial-gradient(circle at 82% 30%, #ff4f9a 0 16vmax, transparent 16.2vmax),
+       radial-gradient(circle at 40% 85%, #2fe6c8 0 18vmax, transparent 18.2vmax),
+       linear-gradient(135deg, #2b4bd8, #6a2bbd)`;
 
   const style = document.createElement('style');
   style.textContent = `
@@ -39,7 +38,7 @@
       contain: strict; transform: translateZ(0);
     }
     @media (prefers-color-scheme: dark) {
-      #lg-wall::after { content: ""; position: absolute; inset: 0; background: rgba(0,0,0,.65); }
+      #lg-wall::after { content: ""; position: absolute; inset: 0; background: rgba(0,0,0,.45); }
     }
     [data-glass] {
       --glass-blur: ${CFG.glassBlur}; --glass-depth: 60; --glass-bezel: 36;
@@ -63,7 +62,6 @@
   document.head.append(style);
   document.body.dataset.glassSource = '#lg-wall';
 
-  // ===== РАЗБОР СТРАНИЦЫ =====
   const SKIP = 'img, video, canvas, svg, svg *, script, style, #lg-wall';
   const CANDIDATES = 'div, section, aside, header, footer, nav, article, form, main, ul, button';
   const TAGS = new Set(['DIV', 'SECTION', 'ASIDE', 'HEADER', 'FOOTER', 'NAV', 'ARTICLE', 'FORM', 'MAIN', 'UL', 'BUTTON']);
@@ -165,7 +163,6 @@
     if (queue.size) schedule();
   }
 
-  // ===== НАВЕДЕНИЕ =====
   const hoverStyle = document.createElement('style');
   document.head.append(hoverStyle);
   const doneRules = new WeakSet();
@@ -214,7 +211,6 @@
     }
   }
 
-  // ===== НИЖНЯЯ ПАНЕЛЬ ОСТРОВКОМ =====
   function island() {
     const hit = document.evaluate(
       "//*[not(*)][normalize-space(text())='Мой профиль']",
@@ -234,18 +230,30 @@
     el.dataset.glass = 'panel';
     glassN++;
 
+    // КЛЮЧЕВОЕ: просим LiquidGlass обработать элемент
     if (window.LiquidGlass) {
       try {
         if (typeof window.LiquidGlass.auto === 'function') {
           window.LiquidGlass.auto();
+          console.log('[mod.js] LiquidGlass.auto() вызван');
         } else if (typeof window.LiquidGlass.glass === 'function') {
           window.LiquidGlass.glass(el);
+          console.log('[mod.js] LiquidGlass.glass(el) вызван');
         }
-      } catch (e) {}
+      } catch (e) {
+        console.warn('[mod.js] Ошибка вызова LiquidGlass:', e);
+      }
+    } else {
+      console.log('[mod.js] LiquidGlass ещё не загружен, повтор через 500 мс');
+      setTimeout(() => {
+        if (window.LiquidGlass && window.LiquidGlass.auto) {
+          window.LiquidGlass.auto();
+          console.log('[mod.js] LiquidGlass.auto() вызван (повтор)');
+        }
+      }, 500);
     }
   }
 
-  // ===== НАБЛЮДАТЕЛИ =====
   const isLib = n => {
     const c = typeof n.className === 'string' ? n.className : '';
     return /glass|liquid/i.test(c) || /glass/i.test(n.tagName);
