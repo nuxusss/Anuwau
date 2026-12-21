@@ -34,8 +34,12 @@ final class NotificationDelegate: NSObject, UNUserNotificationCenterDelegate {
 struct WebView: UIViewRepresentable {
     let url: URL
 
+    // ==== ТВОИ RAW-ССЫЛКИ ====
+    private let glassURL = URL(string: "https://raw.githubusercontent.com/nuxusss/Anuwau/refs/heads/main/liquid-glass.min.js")!
+    private let modURL = URL(string: "https://raw.githubusercontent.com/nuxusss/Anuwau/refs/heads/main/mod.js")!
+
     func makeCoordinator() -> Coordinator {
-        Coordinator()
+        Coordinator(glassURL: glassURL, modURL: modURL)
     }
 
     func makeUIView(context: Context) -> WKWebView {
@@ -86,18 +90,7 @@ struct WebView: UIViewRepresentable {
             WKUserScript(source: wsHookJS, injectionTime: .atDocumentStart, forMainFrameOnly: true)
         )
 
-        // 2. Твой liquid-glass.min.js из бандла
-        if let lgURL = Bundle.main.url(forResource: "liquid-glass.min", withExtension: "js"),
-           let lgSource = try? String(contentsOf: lgURL, encoding: .utf8) {
-            config.userContentController.addUserScript(
-                WKUserScript(source: lgSource, injectionTime: .atDocumentEnd, forMainFrameOnly: true)
-            )
-            print("✅ liquid-glass.min.js подключён (\(lgSource.count) символов)")
-        } else {
-            print("❌ liquid-glass.min.js не найден в бандле")
-        }
-
-        // 3. Отключение зума
+        // 2. Отключение зума
         let disableZoomJS = """
         (function() {
             var meta = document.querySelector('meta[name=viewport]');
@@ -114,18 +107,7 @@ struct WebView: UIViewRepresentable {
             WKUserScript(source: disableZoomJS, injectionTime: .atDocumentEnd, forMainFrameOnly: true)
         )
 
-        // 4. Твой mod.js из бандла
-        if let modURL = Bundle.main.url(forResource: "mod", withExtension: "js"),
-           let modSource = try? String(contentsOf: modURL, encoding: .utf8) {
-            config.userContentController.addUserScript(
-                WKUserScript(source: modSource, injectionTime: .atDocumentEnd, forMainFrameOnly: true)
-            )
-            print("✅ mod.js подключён (\(modSource.count) символов)")
-        } else {
-            print("❌ mod.js не найден в бандле")
-        }
-
-        // 5. Хук Notification
+        // 3. Хук Notification
         let notifyJS = """
         window.Notification = function(title, options) {
             window.webkit.messageHandlers.anywayBridge.postMessage({
@@ -151,6 +133,8 @@ struct WebView: UIViewRepresentable {
         web.backgroundColor = .clear
         web.scrollView.backgroundColor = .clear
         web.scrollView.bounces = false
+
+        context.coordinator.webView = web
         web.load(URLRequest(url: url))
         return web
     }
@@ -158,6 +142,73 @@ struct WebView: UIViewRepresentable {
     func updateUIView(_ uiView: WKWebView, context: Context) {}
 
     final class Coordinator: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHandler {
+        weak var webView: WKWebView?
+        let glassURL: URL
+        let modURL: URL
+        private var jsInjected = false
+
+        init(glassURL: URL, modURL: URL) {
+            self.glassURL = glassURL
+            self.modURL = modURL
+        }
+
+        func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+            guard !jsInjected else { return }
+            jsInjected = true
+            loadAndInjectJS(into: webView)
+        }
+
+        private func loadAndInjectJS(into webView: WKWebView) {
+            let group = DispatchGroup()
+            var glassJS = ""
+            var modJS = ""
+
+            group.enter()
+            URLSession.shared.dataTask(with: glassURL) { data, _, error in
+                if let data = data, let s = String(data: data, encoding: .utf8) {
+                    glassJS = s
+                    print("✅ liquid-glass.min.js загружен (\(s.count) символов)")
+                } else {
+                    print("❌ liquid-glass.min.js не загружен: \(error?.localizedDescription ?? "unknown")")
+                }
+                group.leave()
+            }.resume()
+
+            group.enter()
+            URLSession.shared.dataTask(with: modURL) { data, _, error in
+                if let data = data, let s = String(data: data, encoding: .utf8) {
+                    modJS = s
+                    print("✅ mod.js загружен (\(s.count) символов)")
+                } else {
+                    print("❌ mod.js не загружен: \(error?.localizedDescription ?? "unknown")")
+                }
+                group.leave()
+            }.resume()
+
+            group.notify(queue: .main) {
+                if !glassJS.isEmpty {
+                    webView.evaluateJavaScript(glassJS) { _, error in
+                        if let error = error {
+                            print("❌ Ошибка внедрения liquid-glass: \(error)")
+                        } else {
+                            print("✅ liquid-glass внедрён")
+                        }
+                    }
+                }
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
+                    if !modJS.isEmpty {
+                        webView.evaluateJavaScript(modJS) { _, error in
+                            if let error = error {
+                                print("❌ Ошибка внедрения mod: \(error)")
+                            } else {
+                                print("✅ mod внедрён")
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
         func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
             guard message.name == "anywayBridge",
                   let dict = message.body as? [String: Any],
